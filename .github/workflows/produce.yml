@@ -5,6 +5,7 @@ on:
     paths:
       - "hub.py"
       - "job_report.py"
+      - "free_video.py"
       - "pipeline.py"
       - "tests/**"
       - ".github/workflows/produce.yml"
