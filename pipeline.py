@@ -709,6 +709,7 @@ if __name__ == "__main__":
     p.add_argument("--episode", required=True)
     p.add_argument("--topic")
     a = p.parse_args()
+    raise RuntimeError("Turkish True Crime legacy story generator is disabled; use phase3_produce.py with a validated, source-linked case dossier.")
     if not a.topic:
         a.topic = hub.trigger_topic()
     if a.topic:
