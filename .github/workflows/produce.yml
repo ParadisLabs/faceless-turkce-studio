@@ -1,5 +1,13 @@
 name: produce
 on:
+  push:
+    branches: [main]
+    paths:
+      - "hub.py"
+      - "job_report.py"
+      - "pipeline.py"
+      - "tests/**"
+      - ".github/workflows/produce.yml"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,7 +21,7 @@ permissions:
 concurrency: {group: produce, cancel-in-progress: false}
 jobs:
   validate:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +29,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Compile pipeline and hub modules
-        run: python -m py_compile pipeline.py hub.py quota.py tests/test_quota.py && python -m unittest discover -s tests -v
+        run: python -m py_compile pipeline.py hub.py job_report.py quota.py tests/test_quota.py tests/test_hub_security.py && python -m unittest discover -s tests -v
 
   produce:
     # GLOBAL SAFETY HOLD: enable only after compliance and API setup.
