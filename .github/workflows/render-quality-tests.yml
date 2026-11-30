@@ -5,6 +5,10 @@ on:
     paths:
       - "pipeline.py"
       - "render_quality.py"
+      - "phase3_produce.py"
+      - "shared/production/**"
+      - "research/dossiers/**"
+      - ".github/workflows/phase3-production.yml"
       - "tests/**"
       - ".github/workflows/render-quality-tests.yml"
   push:
@@ -12,6 +16,10 @@ on:
     paths:
       - "pipeline.py"
       - "render_quality.py"
+      - "phase3_produce.py"
+      - "shared/production/**"
+      - "research/dossiers/**"
+      - ".github/workflows/phase3-production.yml"
       - "tests/**"
       - ".github/workflows/render-quality-tests.yml"
 
@@ -21,12 +29,33 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      OPSHUB_STUDIO: true-crime
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile studio renderer
-        run: python -m py_compile pipeline.py render_quality.py
-      - name: Run render quality tests
-        run: python -m unittest discover -s tests -p "test_render_quality.py" -v
+      - name: Compile studio production modules
+        run: python -m compileall -q phase3_produce.py shared/production
+      - name: Run complete studio test suite
+        run: python -m unittest discover -s tests -v
+      - name: Validate committed research dossiers
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from shared.production.editorial import validate_dossier
+
+          studio = os.environ["OPSHUB_STUDIO"]
+          files = sorted(Path("research/dossiers").glob("*.json"))
+          for path in files:
+              dossier = json.loads(path.read_text(encoding="utf-8"))
+              if dossier.get("synthetic") is True:
+                  raise SystemExit(f"{path}: synthetic dossiers cannot be committed as live research")
+              errors = validate_dossier(studio, dossier)
+              if errors:
+                  raise SystemExit(f"{path}: " + "; ".join(errors))
+          print(f"Validated {len(files)} live research dossier(s) for {studio}")
+          PY
