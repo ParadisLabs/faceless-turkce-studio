@@ -16,6 +16,10 @@ on:
     paths:
       - "pipeline.py"
       - "render_quality.py"
+      - "phase3_produce.py"
+      - "report_production.py"
+      - "shared/production/**"
+      - "free_video.py"
       - "tests/**"
       - ".github/workflows/render-quality-tests.yml"
 
