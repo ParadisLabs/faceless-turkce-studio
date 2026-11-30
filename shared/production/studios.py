@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import urllib.parse
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -193,12 +194,15 @@ def _make_scenes(script: Dict[str, Any], image_dir: str, audio_dir: str, *,
                  pixabay: Any = None, asset_sources: Optional[Sequence[Any]] = None,
                  job_id: str = "", visual_style: str = "",
                  require_assets: bool = False, require_real_tts: bool = False,
-                 visual_engine: str = "") -> List[Dict[str, Any]]:
+                 visual_engine: str = "", video_broll: bool = False,
+                 free_video_search: Any = None, free_video_download: Any = None,
+                 video_cache_dir: str = "") -> List[Dict[str, Any]]:
     raw = script.get("scenes") or script.get("chapters") or []
     if not raw:
         raise ValueError("script has no scenes")
     per = max(2.0, total_seconds / len(raw))
     scenes: List[Dict[str, Any]] = []
+    used_video_ids = set()
     for i, item in enumerate(raw, start=1):
         narration = str(item.get("narration") or item.get("text") or "").strip()
         caption = str(item.get("caption") or narration)[:180]
@@ -246,6 +250,24 @@ def _make_scenes(script: Dict[str, Any], image_dir: str, audio_dir: str, *,
                     raise RuntimeError(f"no licensed visual asset matched scene {i}: {visual[:100]}")
                 image = _synthetic_image(os.path.join(image_dir, f"scene_{i:02d}.png"),
                                          width, height, visual, i)
+        video_source = None
+        video_meta: Dict[str, Any] = {}
+        if video_broll and free_video_search and free_video_download and visual_engine != "stickman":
+            try:
+                candidates = free_video_search(
+                    visual, cache_dir=video_cache_dir or os.path.join(image_dir, "video-cache"), limit=4)
+                candidate = next((item for item in candidates
+                                  if str(item.get("id") or "") not in used_video_ids
+                                  and float(item.get("relevance") or 0) >= 0.5), None)
+                if candidate:
+                    video_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(candidate.get("id") or i))[:70]
+                    video_source = free_video_download(
+                        candidate, os.path.join(image_dir, "broll", f"scene_{i:02d}-{video_name}.mp4"),
+                        max_bytes=20 * 1024 * 1024)
+                    used_video_ids.add(str(candidate.get("id") or ""))
+                    video_meta = candidate
+            except Exception as exc:  # optional licensed B-roll; still image remains the fallback
+                image_error = (image_error + ";" if image_error else "") + "broll:" + type(exc).__name__
         audio = os.path.join(audio_dir, f"scene_{i:02d}.wav")
         spoken = synthesize(narration, audio, voice=voice, allow_network=allow_tts)
         if require_real_tts and spoken.get("mode") != "edge-tts":
@@ -264,6 +286,12 @@ def _make_scenes(script: Dict[str, Any], image_dir: str, audio_dir: str, *,
             "image_page_url": image_page, "image_retrieved_at": image_retrieved,
             "image_style": visual_style, "historical_evidence": False,
             "image_error": image_error,
+            "video_source": video_source,
+            "video_title": str(video_meta.get("title") or ""),
+            "video_source_url": str(video_meta.get("source_url") or ""),
+            "video_license": str(video_meta.get("license") or ""),
+            "video_license_url": str(video_meta.get("license_url") or ""),
+            "video_provider": str(video_meta.get("provider") or ""),
             "audio": audio, "seconds": round(max(target, actual), 3),
             "narration_seconds": float(spoken["seconds"]),
             "narration_mode": spoken["mode"],
@@ -296,6 +324,459 @@ def _finish(job: Job, studio: str, outdir: str, video_report: Dict[str, Any],
             store.add_file("audio", scene["audio"],
                            {"scene": scene["index"],
                             "narration_mode": scene["narration_mode"]})
+        if scene.get("video_source") and os.path.exists(scene["video_source"]):
+            store.add_file("video_source", scene["video_source"], {
+                "scene": scene["index"], "title": scene.get("video_title", ""),
+                "provider": scene.get("video_provider", ""),
+                "license": scene.get("video_license", ""),
+                "license_url": scene.get("video_license_url", ""),
+                "source_url": scene.get("video_source_url", ""),
+            })
+    video = video_report["path"]
+    store.add_file("video", video, {"width": video_report["width"],
+                                    "height": video_report["height"],
+                                    "duration": video_report["duration"]})
+    if video_report.get("srt_path") and os.path.exists(video_report["srt_path"]):
+        store.add_file("subtitles", video_report["srt_path"], {})
+    if video_report.get("thumbnail") and os.path.exists(video_report["thumbnail"]):
+        store.add_file("thumbnail", video_report["thumbnail"], {})
+    for extra in extra_videos or []:
+        if not extra.get("path") or not os.path.exists(extra["path"]):
+            continue
+        store.add_file("video", extra["path"], {
+            "width": extra.get("width"), "height": extra.get("height"),
+            "duration": extra.get("duration"),
+            "format": "landscape" if int(extra.get("width") or 0) > int(extra.get("height") or 0) else "vertical",
+        })
+        if extra.get("srt_path") and os.path.exists(extra["srt_path"]):
+            store.add_file("subtitles", extra["srt_path"], {"format": "landscape"})
+        if extra.get("thumbnail") and os.path.exists(extra["thumbnail"]):
+            store.add_file("thumbnail", extra["thumbnail"], {"format": "landscape"})
+
+    # Every studio gets the same non-optional media QA, not a hardcoded score.
+    video_qa = media.validate_video(
+        video, expected_width=video_report.get("width"), expected_height=video_report.get("height"),
+        min_seconds=max(1.0, float(video_report.get("duration") or 0) * 0.9),
+        max_seconds=max(60.0, float(video_report.get("duration") or 0) * 1.2))
+    blockers = list(blocking or [])
+    if video_qa["status"] != "passed":
+        blockers.append("media QA failed: " + "; ".join(video_qa["errors"][:3]))
+    extra_media_qa = []
+    for extra in extra_videos or []:
+        if not extra.get("path") or not os.path.exists(extra["path"]):
+            blockers.append("landscape video artifact is missing")
+            continue
+        check = media.validate_video(
+            extra["path"], expected_width=extra.get("width"), expected_height=extra.get("height"),
+            min_seconds=max(1.0, float(extra.get("duration") or 0) * 0.9),
+            max_seconds=max(60.0, float(extra.get("duration") or 0) * 1.2))
+        extra_media_qa.append(check)
+        if check["status"] != "passed":
+            blockers.append("additional video media QA failed: " + "; ".join(check["errors"][:3]))
+    report = qa.evaluate(scores, blocking_failures=blockers, job_id=job.job_id)
+    report["media_validation"] = video_qa
+    report["additional_media_validation"] = extra_media_qa
+    report.update(extra_qa or {})
+    report["artifacts"] = [{
+        "type": "video", "path": video, "bytes": video_report["size_bytes"],
+        "sha256": video_report["sha256"], "duration": video_report["duration"],
+        "width": video_report["width"], "height": video_report["height"],
+        "video_codec": video_report["video_codec"],
+        "audio_codec": video_report["audio_codec"],
+        "subtitles": video_report.get("srt_path"),
+        "thumbnail": video_report.get("thumbnail"),
+    }] + list(extra_artifacts or [])
+    for extra in extra_videos or []:
+        if not extra.get("path") or not os.path.exists(extra["path"]):
+            continue
+        report["artifacts"].append({
+            "type": "video", "path": extra["path"], "bytes": extra.get("size_bytes"),
+            "sha256": extra.get("sha256"), "duration": extra.get("duration"),
+            "width": extra.get("width"), "height": extra.get("height"),
+            "video_codec": extra.get("video_codec"), "audio_codec": extra.get("audio_codec"),
+            "subtitles": extra.get("srt_path"), "thumbnail": extra.get("thumbnail"),
+        })
+    report["manifest"] = {"path": store.manifest_path,
+                          "assets": len(store.all()),
+                          "problems": store.verify()}
+    report["publishing_enabled"] = False
+    return report
+
+
+# ---------------------------------------------------------------- trendscope
+def trendscope(job: Job, ctx: Dict[str, Any], report: Report = _noop) -> Dict[str, Any]:
+    llm = ctx["llm"]
+    outdir = os.path.join(ctx["outdir"], "trendscope")
+    report("research", 5, "researching trend")
+    research = llm.generate_json(
+        "STAGE:research\nResearch this technology/trend topic with at least two "
+        "independent sources. Distinguish confirmed facts, developing stories and "
+        "analysis. Never invent quotes or statistics.\nTOPIC: " + (job.topic or "AI agents"),
+        schema={"stage": "research", "required": ["sources", "claims"],
+                "types": {"sources": "list", "claims": "list"},
+                "min_items": {"sources": 2, "claims": 2}},
+        job_id=job.job_id)["data"]
+    errors = _sources_ok(research.get("sources", []), research.get("claims", []))
+    if errors:
+        raise RuntimeError("trendscope research gate: " + "; ".join(errors))
+    if ctx.get("require_grounded_research", False):
+        _require_grounding(research, "trendscope")
+
+    report("writing", 30, "writing script")
+    script = llm.generate_json(
+        "STAGE:script\nWrite a 35-55 second vertical script. JSON only.\n"
+        "RESEARCH:\n" + json.dumps(research)[:6000],
+        schema={"stage": "script", "required": ["title", "scenes"],
+                "types": {"title": "str", "scenes": "list"},
+                "min_items": {"scenes": 4}},
+        job_id=job.job_id)["data"]
+    for item in script.get("scenes", []):
+        item.setdefault("caption", item.get("narration", ""))
+
+    dims = _dims(ctx, "short")
+    report("assets", 55, "building visuals and narration")
+    scenes = _make_scenes(script, os.path.join(outdir, "images"),
+                          os.path.join(outdir, "audio"), width=dims["width"],
+                          height=dims["height"], total_seconds=dims["seconds"],
+                          voice=ctx.get("voice", "en-US-GuyNeural"),
+                          allow_tts=ctx.get("allow_tts", True),
+                          pixabay=ctx.get("pixabay"),
+                          asset_sources=ctx.get("asset_sources"),
+                          job_id=job.job_id, visual_style=TRENDSCOPE_STYLE,
+"""Editorial pipelines for the three studios.
+
+Each pipeline enforces its own editorial contract before rendering:
+
+  trendscope   every claim needs two independent sources; confirmed vs developing
+  true-crime   case dossier + legal/editorial gate; allegations must be labelled;
+               victims and minors must be protected; blocks before render
+  deep-history chronology validation + recurring narrator continuity; produces a
+               vertical short and a landscape long-form, not stitched shorts
+
+A blocked result is a real outcome, not an exception: nothing is rendered and the
+QA report carries the blocking reasons.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import urllib.parse
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from . import media, qa
+from .assets import AssetStore
+from .contracts import Job
+from .narration import synthesize
+from .render import ffmpeg_bin, make_still, probe_duration, render_episode
+
+FORMAT_SHORT = {"width": 1080, "height": 1920, "min_s": 30, "max_s": 60}
+FORMAT_LANDSCAPE = {"width": 1920, "height": 1080, "min_s": 480, "max_s": 900}
+
+ALLOWED_CLAIM_STATUS = {"confirmed", "developing", "analysis"}
+ALLOWED_CASE_STATUS = {"allegation", "charge", "conviction", "unresolved"}
+TRENDSCOPE_STYLE = "clean editorial technology imagery; no fabricated product screenshots"
+TRUE_CRIME_STYLE = ("restrained evidence-led documentary: maps, courthouse exteriors and "
+                    "public exhibits; never victims, minors or gore")
+DEEP_HISTORY_STYLE = ("B1 minimal hand-drawn stick-figure documentary: consistent recurring "
+                      "explorer character, expressive whole-body poses, ink line art on warm paper, "
+                      "one terracotta accent, layered maps/ships/markets/architecture, no photorealism, "
+                      "no gore and no reenactment violence")
+MIN_WORDS_PER_SECOND = 2.0  # 120 wpm floor; short scripts must be rejected, not padded
+
+
+class ModerationBlocked(RuntimeError):
+    """Provider safety refusal. Never retry the same rejected prompt."""
+
+
+def _is_moderation_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(token in text for token in ("8007", "moderation", "blocked", "safety", "refused"))
+
+
+def _deep_generate(llm: Any, prompt: str, *, schema: Dict[str, Any], job_id: str) -> Dict[str, Any]:
+    try:
+        return llm.generate_json(prompt, schema=schema, job_id=job_id)["data"]
+    except Exception as exc:  # noqa: BLE001 - classify, never retry a refused prompt
+        if _is_moderation_error(exc):
+            return {"_moderation_blocked": True,
+                    "reason": "provider moderation refusal (8007/safety); prompt was not retried"}
+        raise
+
+
+def _word_count(chapters: Sequence[Dict[str, Any]]) -> int:
+    return sum(len(str(ch.get("narration") or ch.get("text") or "").split())
+               for ch in chapters)
+
+
+def _educational_fallback(job: Job, ctx: Dict[str, Any], report: Report) -> Dict[str, Any]:
+    """Safe, non-publishable fallback after a provider moderation refusal.
+
+    It makes no historical claims, shows no archival-looking reenactment, and
+    carries a visible marker. Approval is blocked by design.
+    """
+    outdir = os.path.join(ctx["outdir"], "deep-history-fallback")
+    dims = _dims(ctx, "short")
+    topic = (job.topic or "the requested topic")[:160]
+    lines = [
+        "This is an educational fallback. A provider safety filter blocked the requested historical material, so no claims or reconstructed scenes are presented.",
+        f"The requested topic was: {topic}. Consult primary sources and archives before drawing any conclusion.",
+        "No historical footage is shown. Every visual in this clip is a labelled educational card, not evidence.",
+    ]
+    report("qa", 95, "moderation fallback")
+    scenes = _make_scenes(
+        {"scenes": [{"narration": line, "caption": line, "visual": "educational card"}
+                    for line in lines]},
+        os.path.join(outdir, "images"), os.path.join(outdir, "audio"),
+        width=dims["width"], height=dims["height"], total_seconds=dims["seconds"],
+        voice=str(ctx.get("voice") or "en-US-GuyNeural"),
+        allow_tts=ctx.get("allow_tts", True), asset_sources=[],
+        job_id=job.job_id, visual_style="flat educational card")
+    video = render_episode(
+        scenes, os.path.join(outdir, "educational_fallback.mp4"),
+        width=dims["width"], height=dims["height"], fps=dims["fps"],
+        watermark="EDUCATIONAL FALLBACK — NO HISTORICAL CLAIMS",
+        ken_burns=False, preset="veryfast")
+    scores = {"research": 0, "script": 20, "visuals": 10, "narration": 40,
+              "audio": 60, "subtitles": 60, "rendering": 60, "compliance": 100}
+    return _finish(
+        job, "deep-history", outdir, video, scenes, scores,
+        blocking=["moderation refusal: fallback contains no verified historical claims"],
+        extra_qa={"studio": "deep-history", "language": "en", "topic": job.topic,
+                  "synthetic": True, "publishable": False, "moderation_fallback": True,
+                  "moderation_reason": "provider safety refusal (8007); prompt not retried",
+                  "research": {"sources": [], "narrator": None},
+                  "production_mode": job.production_mode})
+
+Report = Callable[[str, int, str], None]
+
+
+def _noop(stage: str, progress: int, detail: str = "") -> None:
+    return None
+
+
+def _coverage(scenes: Sequence[Dict[str, Any]]) -> float:
+    """Fraction of the timeline actually covered by spoken narration."""
+    total = sum(float(s.get("seconds") or 0) for s in scenes)
+    spoken = sum(float(s.get("narration_seconds") or 0) for s in scenes)
+    return round(spoken / total, 3) if total else 0.0
+
+
+def _synthetic_image(path: str, width: int, height: int, label: str, index: int) -> str:
+    return make_still(path, width, height, label=label, index=index)
+
+
+def _sources_ok(sources: Sequence[Dict[str, Any]],
+                claims: Sequence[Dict[str, Any]]) -> List[str]:
+    errors: List[str] = []
+    ids = {str(s.get("id")) for s in sources if s.get("id")}
+    if len(ids) < 2:
+        errors.append("fewer than two independent sources")
+    for i, claim in enumerate(claims, start=1):
+        refs = [str(r) for r in (claim.get("sources") or [])]
+        if len(set(refs)) < 2:
+            errors.append(f"claim {i} has fewer than two sources")
+        missing = [r for r in refs if r not in ids]
+        if missing:
+            errors.append(f"claim {i} cites unknown sources {missing}")
+        status = str(claim.get("status", "confirmed")).lower()
+        if status not in ALLOWED_CLAIM_STATUS:
+            errors.append(f"claim {i} has unknown status {status!r}")
+    return errors
+
+
+def _grounding_domains(data: Dict[str, Any]) -> set:
+    domains = set()
+    for item in data.get("_grounding_sources") or []:
+        url = str(item.get("url") or "")
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower().removeprefix("www.")
+        if parsed.scheme in ("http", "https") and host:
+            domains.add(host)
+    return domains
+
+
+def _require_grounding(data: Dict[str, Any], label: str) -> None:
+    domains = _grounding_domains(data)
+    if len(domains) < 2:
+        raise RuntimeError(
+            f"{label} research gate: Google Search grounding did not verify two independent domains"
+        )
+
+
+def _dims(ctx: Dict[str, Any], which: str) -> Dict[str, int]:
+    base = FORMAT_SHORT if which == "short" else FORMAT_LANDSCAPE
+    return {
+        "width": int(ctx.get(f"{which}_width") or base["width"]),
+        "height": int(ctx.get(f"{which}_height") or base["height"]),
+        "fps": int(ctx.get(f"{which}_fps") or (30 if which == "short" else 24)),
+        "seconds": float(ctx.get(f"{which}_seconds") or (42 if which == "short" else 480)),
+    }
+
+
+def _pad_with_bed(path: str, seconds: float) -> None:
+    """Fill a short narration track with a quiet bed instead of dead silence."""
+    tmp = path + ".bed.wav"
+    cmd = [
+        ffmpeg_bin(), "-y", "-loglevel", "error", "-i", path,
+        "-f", "lavfi", "-t", f"{seconds:.3f}", "-i",
+        "sine=frequency=110:sample_rate=48000",
+        "-filter_complex",
+        "[0:a]apad[a0];[1:a]volume=0.12[a1];"
+        "[a0][a1]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[a]",
+        "-map", "[a]", "-t", f"{seconds:.3f}",
+        "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", tmp,
+    ]
+    subprocess.run(cmd, capture_output=True, text=True, check=True)
+    os.replace(tmp, path)
+
+
+def _make_scenes(script: Dict[str, Any], image_dir: str, audio_dir: str, *,
+                 width: int, height: int, total_seconds: float,
+                 voice: str, allow_tts: bool,
+                 pixabay: Any = None, asset_sources: Optional[Sequence[Any]] = None,
+                 job_id: str = "", visual_style: str = "",
+                 require_assets: bool = False, require_real_tts: bool = False,
+                 visual_engine: str = "", video_broll: bool = False,
+                 free_video_search: Any = None, free_video_download: Any = None,
+                 video_cache_dir: str = "") -> List[Dict[str, Any]]:
+    raw = script.get("scenes") or script.get("chapters") or []
+    if not raw:
+        raise ValueError("script has no scenes")
+    per = max(2.0, total_seconds / len(raw))
+    scenes: List[Dict[str, Any]] = []
+    used_video_ids = set()
+    for i, item in enumerate(raw, start=1):
+        narration = str(item.get("narration") or item.get("text") or "").strip()
+        caption = str(item.get("caption") or narration)[:180]
+        visual = str(item.get("visual") or caption)
+        query = (visual + (" " + visual_style if visual_style else "")).strip()
+        image = None
+        image_source, image_license, image_sha, image_error = "synthetic", "", "", ""
+        image_author, image_page, image_retrieved, image_license_url = "", "", 0, ""
+        if visual_engine == "stickman":
+            from .stickman import render_stickman_scene
+            image = render_stickman_scene(
+                visual, caption, i, width, height,
+                os.path.join(image_dir, f"scene_{i:02d}.png"))
+            with open(image, "rb") as artwork:
+                image_sha = hashlib.sha256(artwork.read()).hexdigest()
+            image_source = "original-stickman"
+            image_license = "Original procedural artwork by ParadisLabs"
+        sources: List[Any] = []
+        for source in [pixabay, *(asset_sources or [])]:
+            if source is None or source in sources:
+                continue
+            if getattr(source, "configured", lambda: False)():
+                sources.append(source)
+        if visual_engine != "stickman":
+            for source in sources:
+                try:
+                    asset = source.resolve(query, image_dir, kind="photo", job_id=job_id)
+                    license_label = str(asset.get("license") or "").strip()
+                    if not license_label or license_label.lower().startswith("see "):
+                        raise ValueError("asset did not provide a usable rights statement")
+                    image = str(asset["path"])
+                    image_source = str(asset.get("source") or getattr(source, "name", "")
+                                         or ("pixabay" if source is pixabay else "stock"))
+                    image_license = license_label
+                    image_license_url = str(asset.get("license_url") or "")
+                    image_sha = str(asset.get("sha256") or "")
+                    image_author = str(asset.get("author") or "")
+                    image_page = str(asset.get("page_url") or "")
+                    image_retrieved = int(asset.get("retrieved_at") or 0)
+                    break
+                except Exception as exc:  # noqa: BLE001 - keep trying other licensed sources
+                    image_error = type(exc).__name__
+            if not image:
+                if require_assets:
+                    raise RuntimeError(f"no licensed visual asset matched scene {i}: {visual[:100]}")
+                image = _synthetic_image(os.path.join(image_dir, f"scene_{i:02d}.png"),
+                                         width, height, visual, i)
+        video_source = None
+        video_meta: Dict[str, Any] = {}
+        if video_broll and free_video_search and free_video_download and visual_engine != "stickman":
+            try:
+                candidates = free_video_search(
+                    visual, cache_dir=video_cache_dir or os.path.join(image_dir, "video-cache"), limit=4)
+                candidate = next((item for item in candidates
+                                  if str(item.get("id") or "") not in used_video_ids
+                                  and float(item.get("relevance") or 0) >= 0.5), None)
+                if candidate:
+                    video_name = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(candidate.get("id") or i))[:70]
+                    video_source = free_video_download(
+                        candidate, os.path.join(image_dir, "broll", f"scene_{i:02d}-{video_name}.mp4"),
+                        max_bytes=20 * 1024 * 1024)
+                    used_video_ids.add(str(candidate.get("id") or ""))
+                    video_meta = candidate
+            except Exception as exc:  # optional licensed B-roll; still image remains the fallback
+                image_error = (image_error + ";" if image_error else "") + "broll:" + type(exc).__name__
+        audio = os.path.join(audio_dir, f"scene_{i:02d}.wav")
+        spoken = synthesize(narration, audio, voice=voice, allow_network=allow_tts)
+        if require_real_tts and spoken.get("mode") != "edge-tts":
+            raise RuntimeError(f"real narration unavailable for scene {i}; synthetic audio is not publishable")
+        target = round(max(per, float(spoken["seconds"]) + 0.35), 3)
+        actual = probe_duration(audio)
+        if actual < target - 0.2:
+            _pad_with_bed(audio, target)
+            actual = probe_duration(audio)
+        scenes.append({
+            "index": i, "narration": narration, "caption": caption,
+            "visual": str(item.get("visual") or ""), "image": image,
+            "image_source": image_source, "image_license": image_license,
+            "image_license_url": image_license_url,
+            "image_sha256": image_sha, "image_author": image_author,
+            "image_page_url": image_page, "image_retrieved_at": image_retrieved,
+            "image_style": visual_style, "historical_evidence": False,
+            "image_error": image_error,
+            "video_source": video_source,
+            "video_title": str(video_meta.get("title") or ""),
+            "video_source_url": str(video_meta.get("source_url") or ""),
+            "video_license": str(video_meta.get("license") or ""),
+            "video_license_url": str(video_meta.get("license_url") or ""),
+            "video_provider": str(video_meta.get("provider") or ""),
+            "audio": audio, "seconds": round(max(target, actual), 3),
+            "narration_seconds": float(spoken["seconds"]),
+            "narration_mode": spoken["mode"],
+        })
+    return scenes
+
+
+def _finish(job: Job, studio: str, outdir: str, video_report: Dict[str, Any],
+            scenes: Sequence[Dict[str, Any]], scores: Dict[str, Any], *,
+            extra_qa: Optional[Dict[str, Any]] = None,
+            blocking: Optional[Sequence[str]] = None,
+            extra_artifacts: Optional[Sequence[Dict[str, Any]]] = None,
+            extra_videos: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    store = AssetStore(os.path.join(outdir, "manifests"), studio)
+    for scene in scenes:
+        if os.path.exists(scene["image"]):
+            store.add_file("image", scene["image"], {
+                "scene": scene["index"],
+                "source": scene.get("image_source", "synthetic"),
+                "license": scene.get("image_license", ""),
+                "license_url": scene.get("image_license_url", ""),
+                "author": scene.get("image_author", ""),
+                "page_url": scene.get("image_page_url", ""),
+                "retrieved_at": scene.get("image_retrieved_at", 0),
+                "historical_evidence": False,
+                "style": scene.get("image_style", ""),
+                "sha256": scene.get("image_sha256", ""),
+            })
+        if os.path.exists(scene["audio"]):
+            store.add_file("audio", scene["audio"],
+                           {"scene": scene["index"],
+                            "narration_mode": scene["narration_mode"]})
+        if scene.get("video_source") and os.path.exists(scene["video_source"]):
+            store.add_file("video_source", scene["video_source"], {
+                "scene": scene["index"], "title": scene.get("video_title", ""),
+                "provider": scene.get("video_provider", ""),
+                "license": scene.get("video_license", ""),
+                "license_url": scene.get("video_license_url", ""),
+                "source_url": scene.get("video_source_url", ""),
+            })
     video = video_report["path"]
     store.add_file("video", video, {"width": video_report["width"],
                                     "height": video_report["height"],
@@ -408,7 +889,11 @@ def trendscope(job: Job, ctx: Dict[str, Any], report: Report = _noop) -> Dict[st
                           asset_sources=ctx.get("asset_sources"),
                           job_id=job.job_id, visual_style=TRENDSCOPE_STYLE,
                           require_assets=ctx.get("require_assets", False),
-                          require_real_tts=ctx.get("require_real_tts", False))
+                          require_real_tts=ctx.get("require_real_tts", False),
+                          video_broll=ctx.get("video_broll", False),
+                          free_video_search=ctx.get("free_video_search"),
+                          free_video_download=ctx.get("free_video_download"),
+                          video_cache_dir=ctx.get("video_cache_dir", ""))
     coverage = _coverage(scenes)
     synthetic = bool(research.get("synthetic") or script.get("synthetic"))
     if not synthetic and coverage < 0.5:
