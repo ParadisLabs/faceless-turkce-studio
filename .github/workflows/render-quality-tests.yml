@@ -5,6 +5,10 @@ on:
     paths:
       - "pipeline.py"
       - "render_quality.py"
+      - "phase3_produce.py"
+      - "report_production.py"
+      - "shared/production/**"
+      - "free_video.py"
       - "tests/**"
       - ".github/workflows/render-quality-tests.yml"
   push:
@@ -26,7 +30,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile studio renderer
-        run: python -m py_compile pipeline.py render_quality.py
-      - name: Run render quality tests
-        run: python -m unittest discover -s tests -p "test_render_quality.py" -v
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Compile studio and shared production pipeline
+        run: python -m compileall -q phase3_produce.py report_production.py shared/production free_video.py
+      - name: Run complete studio regression suite
+        run: python -m unittest discover -s tests -p "test_*.py" -v
