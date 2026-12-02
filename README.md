@@ -25,27 +25,37 @@ Runtime is roughly 2.5–3 minutes per episode (21 shots × 15–21 words).
 
 ## How it runs
 
-`listen.yml` (hourly) looks for `/start` in Telegram → triggers `produce.yml`:
-`write` (Groq/Gemini script) → `produce` (Cloudflare images + edge-tts + ffmpeg) → `notify` (Telegram).
+OpsHub owns the inbound Telegram webhook and sends repository dispatches to the
+studio. The legacy hourly `listen.yml` poller is held behind
+`LEGACY_TELEGRAM_POLLING_ENABLED=true`; keep it disabled while OpsHub owns the
+bot, so the two workflows never compete for Telegram updates.
 
-If the daily free Cloudflare quota runs out, the run stops, writes
-`memory/autoresume.flag`, and retries automatically about an hour after the UTC
-reset. Nothing is lost — every step caches by filename and is idempotent.
+- `opshub.produce` dispatches the legacy `produce.yml` pipeline, but its
+  production job remains gated by `PRODUCTION_ENABLED=true`.
+- `phase3-production.yml` runs deterministic synthetic QA on pushes and
+  `opshub.synthetic_test` dispatches. Synthetic output is not publishable.
+- A live Phase 3 run is manual-only and requires `synthetic=false` plus
+  `PHASE3_LIVE_PRODUCTION_ENABLED=true`. Keep this gate off until API quotas,
+  provider terms and editorial approval are explicitly reviewed.
+
+A green validation or synthetic-smoke run does not mean a live episode was
+generated. Check the job-level result and uploaded artifacts.
 
 ## Setup
 
-1. Create the repo (GitHub → **New repository** → **Import a repository** →
-   source `https://github.com/landryparadis012-git/faceless-studio`), or create an
-   empty repo and copy these files in:
-   `pipeline.py`, `listen.py`, `requirements.txt`, `README.md`,
-   `.github/workflows/*.yml`, `memory/.gitkeep`.
+1. Create/import the repo and enable GitHub Actions.
 2. **Do not copy** `memory/series_state.json` or `memory/tg_offset.txt` — the
    Turkish channel must start fresh at episode 1.
-3. Actions tab → enable the workflows (imported repos arrive with them disabled).
-4. Settings → Secrets and variables → Actions, add:
-   `GROQ_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`,
-   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `HUB_URL`, `HUB_WEBHOOK_SECRET`.
-5. Actions → **produce** → *Run workflow* → first Turkish episode.
+3. OpsHub owns inbound Telegram updates. Reuse the existing
+   `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets only for outbound
+   notifications; do not create a second bot or enable the legacy poller.
+4. For an explicitly approved live production setup, configure the existing
+   `GROQ_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`,
+   `CLOUDFLARE_API_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+   `HUB_URL` and `HUB_WEBHOOK_SECRET` Actions secrets.
+5. Keep `PRODUCTION_ENABLED` and `PHASE3_LIVE_PRODUCTION_ENABLED` unset until
+   live generation, provider quotas and editorial review are explicitly
+   authorized. Synthetic QA does not require live-generation authorization.
 
 Series memory lives in `memory/series_state.json`. If that file is absent the
 pipeline starts a brand-new series at episode 1. After 8 episodes the series
@@ -86,8 +96,7 @@ OpsHub sends it with any token that has `contents: write` here. The
 | `max_episodes` | override how long the arc runs |
 | `reason` | free text, echoed into the run log |
 
-Telegram needs no new bot: the same `TELEGRAM_BOT_TOKEN` works everywhere, only
-`TELEGRAM_CHAT_ID` changes per studio.
+OpsHub owns the inbound webhook. Studios use the existing `TELEGRAM_BOT_TOKEN` only for outbound notifications; no per-studio Telegram polling bot is required.
 
 ```bash
 curl -X POST https://api.github.com/repos/<owner>/<repo>/dispatches \
