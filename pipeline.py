@@ -19,6 +19,7 @@ import requests
 from render_quality import VIDEO_WIDTH, VIDEO_HEIGHT, encoder_args, validate_video
 
 import hub
+import series_memory
 from quota import reserve_image
 
 socket.setdefaulttimeout(120)
@@ -448,15 +449,13 @@ def cmd_write(ep_id, topic):
         return
     st = load_state()
     limit = series_len()
-    if st and hub.trigger_flag("new_series"):
-        print("[write] OpsHub asked for a new series - archiving the current arc")
-        try:
-            (ROOT / "memory" / "series_state.json").replace(
-                ROOT / "memory" / "series_state.prev.json")
-        except OSError:
-            pass
+    requested_series = str(hub.trigger().get("series_title") or "").strip()[:120]
+    decision = series_memory.plan(st, requested_series, limit, hub.trigger_flag("new_series"))
+    if st and decision["fresh"]:
+        archived = series_memory.archive_current(str(ROOT / "memory"))
+        print(f"[write] new series ({decision['reason']}) - previous arc archived at {archived}")
         st = None
-    fresh = not (st and not st.get("finished") and st.get("episode_number", 0) < limit)
+    fresh = decision["fresh"]
     era = ""
     conflict = ""
     if not fresh:
@@ -487,6 +486,9 @@ def cmd_write(ep_id, topic):
             "  \"character\": \"<İNGİLİZCE tek satır: yüz, yaş, saç, kıyafet, ayırt edici iz>\"\n"
             "  \"character_pov\": \"<İNGİLİZCE tek satır: birinci şahıs POV, yüz görünmez>\""
         )
+        if requested_series:
+            memory_text += ("\nYapımcı bu dizinin adını verdi; bu adı birebir kullan: "
+                            + requested_series)
     if topic:
         memory_text += f"\nYapımcının notu (buna uy): {topic}"
 
