@@ -1,12 +1,35 @@
-# Faceless Türkçe Stüdyo v8
+# Türkçe Gerçek Suç Stüdyosu
 
-Automated vertical (9:16) series builder that outputs **Turkish** episodes.
-Turkish sibling of `faceless-studio` v7, but with the captions removed and a
-stronger story engine.
+The Turkish studio is **TURKISH TRUE CRIME**. It produces evidence-led Turkish
+investigative episodes from a checked case dossier: research, chronology,
+source-linked script, editorial and legal gates, Turkish narration, subtitles,
+FFmpeg render and production QA. See `docs/true-crime-series-proposal.md`.
 
-> All code comments, log lines and this README are in English.
-> The only Turkish text inside `pipeline.py` is the LLM prompt, because that is
-> what makes the generated script Turkish.
+> All code comments, log lines and this README are in English. Every line a
+> viewer reads or hears is Turkish.
+
+## Which path produces an episode
+
+| Path | What it does now |
+|---|---|
+| `phase3_produce.py` + `phase3-production.yml` | **The studio.** True-crime dossier → script → visuals → Turkish narration → subtitles → MP4 → QA. OpsHub dispatches here. |
+| `case_research.py` | Free first research pass. Writes a **draft** dossier from Turkish Wikipedia; a draft is refused by the gate. |
+| `pipeline.py`, `brainrot/`, `produce.yml` | Legacy parody engine. Kept for its artifacts and history; the generator refuses to run unless `LEGACY_PARODY_ENGINE_ENABLED=true`. |
+
+Live production needs `PHASE3_LIVE_PRODUCTION_ENABLED=true`, a checked dossier
+under `research/dossiers/` and the existing `GROQ_API_KEY` / `GEMINI_API_KEY` /
+`CLOUDFLARE_*` secrets. Nothing publishes.
+
+## Series memory
+
+* `memory/true_crime_series.json` — produced cases, each with its legal status.
+* `memory/series/legacy/` — the archived "Kereste Kıyısı" arc, kept as history.
+* `memory/identity.json` — records the identity change and the archive path.
+
+## Reference: the legacy v8 engine
+
+Automated vertical (9:16) parody story builder. Its output is not the identity of
+this studio and it no longer runs by default.
 
 ## What changed vs. v7
 
@@ -75,6 +98,9 @@ closes and the next `/start` begins a new one.
 `ai_disclosure` note).
 
 ## OpsHub
+
+`opshub.produce` dispatches now run `phase3-production.yml` (true crime).
+`produce.yml` no longer listens for dispatches.
 
 One shared module, `hub.py`, feeds and is triggered by OpsHub in every studio.
 

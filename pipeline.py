@@ -19,6 +19,8 @@ import requests
 from render_quality import VIDEO_WIDTH, VIDEO_HEIGHT, encoder_args, validate_video
 
 import hub
+import identity
+import series_memory
 from quota import reserve_image
 
 socket.setdefaulttimeout(120)
@@ -448,15 +450,13 @@ def cmd_write(ep_id, topic):
         return
     st = load_state()
     limit = series_len()
-    if st and hub.trigger_flag("new_series"):
-        print("[write] OpsHub asked for a new series - archiving the current arc")
-        try:
-            (ROOT / "memory" / "series_state.json").replace(
-                ROOT / "memory" / "series_state.prev.json")
-        except OSError:
-            pass
+    requested_series = str(hub.trigger().get("series_title") or "").strip()[:120]
+    decision = series_memory.plan(st, requested_series, limit, hub.trigger_flag("new_series"))
+    if st and decision["fresh"]:
+        archived = series_memory.archive_current(str(ROOT / "memory"))
+        print(f"[write] new series ({decision['reason']}) - previous arc archived at {archived}")
         st = None
-    fresh = not (st and not st.get("finished") and st.get("episode_number", 0) < limit)
+    fresh = decision["fresh"]
     era = ""
     conflict = ""
     if not fresh:
@@ -487,6 +487,9 @@ def cmd_write(ep_id, topic):
             "  \"character\": \"<İNGİLİZCE tek satır: yüz, yaş, saç, kıyafet, ayırt edici iz>\"\n"
             "  \"character_pov\": \"<İNGİLİZCE tek satır: birinci şahıs POV, yüz görünmez>\""
         )
+        if requested_series:
+            memory_text += ("\nYapımcı bu dizinin adını verdi; bu adı birebir kullan: "
+                            + requested_series)
     if topic:
         memory_text += f"\nYapımcının notu (buna uy): {topic}"
 
@@ -709,7 +712,16 @@ if __name__ == "__main__":
     p.add_argument("--episode", required=True)
     p.add_argument("--topic")
     a = p.parse_args()
-    raise RuntimeError("Turkish True Crime legacy story generator is disabled; use phase3_produce.py with a validated, source-linked case dossier.")
+    # Identity gate: this repository is the Turkish TRUE CRIME studio. The old
+    # parody story generator ("Kereste Kıyısı", Brainrot Türkçe) is kept only
+    # for its artifacts and history. It does not run unless the owner explicitly
+    # re-enables it, and live production goes through phase3_produce.py with a
+    # validated case dossier.
+    if not identity.legacy_engine_allowed():
+        raise RuntimeError(
+            "Turkish True Crime legacy story generator is disabled; use "
+            "phase3_produce.py with a validated, source-linked case dossier "
+            "(see docs/true-crime-series-proposal.md).")
     if not a.topic:
         a.topic = hub.trigger_topic()
     if a.topic:

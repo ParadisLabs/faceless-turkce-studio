@@ -1,0 +1,9 @@
+{
+  "studio": "true-crime",
+  "studios_name": "Türkçe Gerçek Suç Stüdyosu",
+  "language": "Turkish",
+  "identity_changed_at": "2026-12-10T13:27:55.802534+00:00",
+  "reason": "Turkish studio identity corrected to true crime (owner instruction 2026-12-10)",
+  "legacy_arc_archive": "memory/series/legacy/kereste-kiyisi-3-bolum-20261210T132755Z.json",
+  "legacy_engine": "disabled (LEGACY_PARODY_ENGINE_ENABLED must be true to run it)"
+}
