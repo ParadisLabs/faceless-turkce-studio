@@ -1,0 +1,192 @@
+{
+  "case_title": "Narin Güran cinayeti",
+  "jurisdiction": "Diyarbakır, Türkiye (Diyarbakır 8. Ağır Ceza Mahkemesi; Yargıtay 1. Ceza Dairesi)",
+  "case_status": "convicted",
+  "as_of_date": "2025-12-30",
+  "timeline": [
+    {
+      "date": "2024",
+      "event": "Ailesinin 21 Ağustos 2024'te kayıp ihbarında bulunduğu Narin'in cesedi, 8 Eylül 2024 tarihinde köyün yakınındaki Eğertutmaz Deresi'nde bir çuval içinde bulunmuştur.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "19 Eylül 2024'te açıklanan Adli Tıp Kurumunun raporunda Narin Güran'ın ölümünün \"ağız burun kapanması ve boyuna baskı sonucu oksijensiz bırakılmasına bağlı ölüm\" olduğu belirlenmiştir.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "28 Aralık 2024'te Diyarbakır 8.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2026",
+      "event": "Bahtiyar, hakkındaki kararın bozulmasının ardından 16 Nisan 2026 tarihinde yeniden yargılandı ve kasten öldürmeye yardım suçundan 17 yıl hapis cezası aldı.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "21 Ağustos 2024 tarihinde, gittiği Kur'an kursundan dönmeyen Narin, önce aile tarafından bölgede arandı.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "30 Ağustos 2024'te Narin Güran haberleri için yayın yasağı getirildi.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "8 Eylül 2024, sabah saat 8.45'te Narin Güran'ın cesedi, köyün 2 kilometre uzağındaki Eğertutmaz Deresinin yatağında, taşlar ve çalılar arasında kamufle şekilde bir çuval içinde bulundu.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "Dosyaları ayrılan Salim Güran, Yüksel Güran, Enes Güran ve Nevzat Bahtiyar'ın cezaları Aralık 2024'te ilk derece mahkeme olan Diyarbakır 8.",
+      "source_ids": [
+        "src1"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "Bu maddede, 2024 yılında Türkiye'de gerçekleşen olaylar yer almaktadır.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "2023",
+      "event": "dönem)\n\n3 Ocak - TÜİK 2023 yılı tüketici fiyat endeksi enflasyon oranının %64,77 olarak açıkladı.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "1500",
+      "event": "1500 deniz mili süren yolculuk, 10 gün 2 saat 44 dakikalık sürede tamamlandı.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "20-21 Mart - 2024 Dünya Takımlar Yürüyüş Şampiyonası Antalya'da düzenledi.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "31 Mart - 2024 Türkiye yerel seçimleri gerçekleştirildi.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "2024",
+      "event": "2 Nisan - 2024 Gayrettepe gece kulübü yangını: İstanbul'un Beşiktaş ilçesinin Gayrettepe semtinde bir gece kulübünde tadilat sırasında çıkan yangında 29 kişi öldü.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "2023",
+      "event": "21 Nisan - 2023-24 Sultanlar Ligi şampiyonu Fenerbahçe Opet oldu.",
+      "source_ids": [
+        "src2"
+      ]
+    },
+    {
+      "date": "2023",
+      "event": "5 Mayıs\n2023-24 Kadınlar Süper Ligi şampiyonu Galatasaray oldu.",
+      "source_ids": [
+        "src2"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "src1",
+      "title": "Narin Güran cinayeti",
+      "url": "https://tr.wikipedia.org/wiki/Narin_G%C3%BCran_cinayeti",
+      "publisher": "Vikipedi (tr.wikipedia.org)",
+      "type": "reputable_reference"
+    },
+    {
+      "id": "src2",
+      "title": "2024'te Türkiye",
+      "url": "https://tr.wikipedia.org/wiki/2024%27te_T%C3%BCrkiye",
+      "publisher": "Vikipedi (tr.wikipedia.org)",
+      "type": "reputable_reference"
+    },
+    {
+      "id": "src3",
+      "url": "https://www.aa.com.tr/tr/gundem/narin-guran-cinayeti-davasinda-karar-aciklandi/3436874",
+      "publisher": "Anadolu Ajansı",
+      "published_at": "2024-12-28",
+      "type": "news",
+      "title": "Narin Güran cinayeti davasında karar açıklandı"
+    },
+    {
+      "id": "src4",
+      "url": "https://www.bbc.com/turkce/articles/cj383rdzkyro",
+      "publisher": "BBC News Türkçe",
+      "published_at": "2025-12-30",
+      "type": "news",
+      "title": "Narin Güran davası: Nevzat Bahtiyar'a 17 yıl hapis cezası"
+    }
+  ],
+  "allegations": [
+    {
+      "text": "Diyarbakır 8. Ağır Ceza Mahkemesi, 8 yaşındaki Narin Güran'ın iştirak halinde çocuğa karşı kasten öldürülmesi suçundan anne Yüksel Güran, amca Salim Güran ve ağabey Enes Güran'ı ayrı ayrı ağırlaştırılmış müebbet hapis cezasına çarptırdı.",
+      "status": "convicted",
+      "source_ids": [
+        "src3",
+        "src4"
+      ]
+    },
+    {
+      "text": "Yargıtay 1. Ceza Dairesi, 29 Aralık 2025'te bu üç sanığa verilen ağırlaştırılmış müebbet hapis cezalarını onadı; sanık Nevzat Bahtiyar hakkındaki kararı ise 'nitelikli kasten öldürmeye yardım' kapsamında değerlendirilmesi gerekçesiyle bozdu.",
+      "status": "convicted",
+      "source_ids": [
+        "src3",
+        "src4"
+      ]
+    },
+    {
+      "text": "Narin Güran, 21 Ağustos 2024'te Diyarbakır'ın Bağlar ilçesinde kayboldu; cansız bedeni 8 Eylül 2024'te Eğertutmaz Deresi'nde bulundu.",
+      "status": "allegation",
+      "source_ids": [
+        "src3",
+        "src4"
+      ]
+    }
+  ],
+  "victims_protected": true,
+  "minors_protected": true,
+  "sensational": false,
+  "synthetic": false,
+  "draft": true,
+  "research_note": "Bu dosya, ücretsiz Vikipedi metni ve Anadolu Ajansı ile BBC News Türkçe haberlerinden derlenmiş bir araştırma taslağıdır. Mahkûmiyet iddiası için Yargıtay 1. Ceza Dairesi karar metni (karararama.yargitay.gov.tr) birincil kaynak olarak eklenmeden yayın veya üretim yapılamaz. Sanık Nevzat Bahtiyar'ın davası hâlâ açıktır; bu dosya yalnızca üç sanığın kesinleşmiş mahkûmiyetini konu alır.",
+  "generated_at": "2026-12-10T14:43:21.250872+00:00",
+  "operator_actions": [
+    "Add the court decision or official prosecutor statement as a primary source.",
+    "Set jurisdiction and the current case_status from that record.",
+    "Add at least one allegation with its legal status and two independent sources.",
+    "Confirm the timeline date by date against the primary record.",
+    "Remove the 'draft' flag only after the gate passes."
+  ]
+}
