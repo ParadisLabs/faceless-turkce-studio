@@ -19,6 +19,7 @@ import requests
 from render_quality import VIDEO_WIDTH, VIDEO_HEIGHT, encoder_args, validate_video
 
 import hub
+import identity
 import series_memory
 from quota import reserve_image
 
@@ -711,7 +712,16 @@ if __name__ == "__main__":
     p.add_argument("--episode", required=True)
     p.add_argument("--topic")
     a = p.parse_args()
-    raise RuntimeError("Turkish True Crime legacy story generator is disabled; use phase3_produce.py with a validated, source-linked case dossier.")
+    # Identity gate: this repository is the Turkish TRUE CRIME studio. The old
+    # parody story generator ("Kereste Kıyısı", Brainrot Türkçe) is kept only
+    # for its artifacts and history. It does not run unless the owner explicitly
+    # re-enables it, and live production goes through phase3_produce.py with a
+    # validated case dossier.
+    if not identity.legacy_engine_allowed():
+        raise RuntimeError(
+            "Turkish True Crime legacy story generator is disabled; use "
+            "phase3_produce.py with a validated, source-linked case dossier "
+            "(see docs/true-crime-series-proposal.md).")
     if not a.topic:
         a.topic = hub.trigger_topic()
     if a.topic:

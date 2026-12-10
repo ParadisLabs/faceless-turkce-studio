@@ -119,6 +119,31 @@ def _synthetic_image(path: str, width: int, height: int, label: str, index: int)
     return make_still(path, width, height, label=label, index=index)
 
 
+TURKISH_LETTERS = set("çğıöşüÇĞİÖŞÜâîû")
+TURKISH_WORDS = {"bir", "ve", "bu", "ile", "için", "olarak", "daha", "sonra",
+                 "değil", "olan", "gibi", "kadar", "ama", "yok", "var"}
+ENGLISH_WORDS = {"the", "and", "of", "was", "that", "with", "from", "were"}
+
+
+def _turkish_errors(script: Dict[str, Any]) -> List[str]:
+    """Refuse a 'Turkish' script whose narration is actually English."""
+    errors: List[str] = []
+    for number, item in enumerate(script.get("scenes") or [], start=1):
+        text = str(item.get("narration") or item.get("text") or "")
+        words = text.lower().split()
+        if len(words) < 6:
+            errors.append(f"scene {number}: narration is too short to verify Turkish")
+            continue
+        turkish = sum(1 for w in words if set(w) & TURKISH_LETTERS
+                      or w.strip(".,;:!?()") in TURKISH_WORDS)
+        english = sum(1 for w in words if w.strip(".,;:!?()") in ENGLISH_WORDS)
+        if english >= 3 and turkish < len(words) // 10:
+            errors.append(f"scene {number}: narration is English, not Turkish")
+        elif turkish == 0:
+            errors.append(f"scene {number}: no Turkish words or characters found")
+    return errors
+
+
 def _sources_ok(sources: Sequence[Dict[str, Any]],
                 claims: Sequence[Dict[str, Any]]) -> List[str]:
     errors: List[str] = []
@@ -425,8 +450,13 @@ def true_crime(job: Job, ctx: Dict[str, Any], report: Report = _noop) -> Dict[st
     report("writing", 30, "writing Turkish script")
     script = llm.generate_json(
         "STAGE:script\nTurkish investigative narration, 40-55 seconds, neutral tone, "
-        "no sensationalism. Every scene must include source_ids from the dossier and a "
-        "legal/evidentiary status. Never present an allegation as a conviction. JSON only.\n"
+        "no sensationalism. LANGUAGE: write every narration and caption in Turkish. "
+        "CHRONOLOGY: follow the dossier timeline in its dated order; do not jump "
+        "backwards and do not add events that are missing from the timeline. "
+        "Every scene must include source_ids from the dossier and a "
+        "legal/evidentiary status. Never present an allegation as a conviction, "
+        "never name a victim or a minor, and never state a motive the dossier does "
+        "not support. JSON only.\n"
         "DOSSIER:\n" + json.dumps(dossier)[:12000],
         schema={"stage": "script", "required": ["title", "scenes"],
                 "types": {"title": "str", "scenes": "list"},
@@ -436,6 +466,18 @@ def true_crime(job: Job, ctx: Dict[str, Any], report: Report = _noop) -> Dict[st
     if script_errors:
         blockers.extend(script_errors)
         report("qa", 100, "blocked by script evidence gate")
+        result = qa.evaluate({"research": 90, "script": 0, "visuals": 0, "narration": 0,
+                              "audio": 0, "subtitles": 0, "rendering": 0,
+                              "compliance": 0},
+                             blocking_failures=blockers, job_id=job.job_id)
+        result.update({"studio": "true-crime", "language": "tr",
+                       "publishing_enabled": False, "artifacts": [],
+                       "blocked_reasons": blockers, "topic": job.topic})
+        return result
+    language_errors = _turkish_errors(script) if not script.get("synthetic") else []
+    if language_errors:
+        blockers.extend(language_errors)
+        report("qa", 100, "blocked by Turkish language gate")
         result = qa.evaluate({"research": 90, "script": 0, "visuals": 0, "narration": 0,
                               "audio": 0, "subtitles": 0, "rendering": 0,
                               "compliance": 0},

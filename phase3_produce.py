@@ -58,6 +58,38 @@ def build_llm(env: Dict[str, str], mode: str, topic: str) -> Any:
     return ProviderChain(providers)
 
 
+def record_case_memory(summary: Dict[str, Any]) -> None:
+    """Append a produced case to the persistent true-crime series memory.
+
+    A blocked or failed run records nothing. A memory failure never fails the
+    production itself.
+    """
+    try:
+        import series_memory
+
+        job = (summary.get("jobs") or [{}])[0]
+        if job.get("status") != "complete":
+            print("[memory] run did not complete; series memory unchanged")
+            return
+        result = job.get("result") if isinstance(job.get("result"), dict) else {}
+        dossier = result.get("case_dossier") or {}
+        title = str(dossier.get("case_title") or "").strip()
+        if not title:
+            print("[memory] no case dossier in the result; series memory unchanged")
+            return
+        memory_dir = os.path.join(HERE, "memory")
+        state = series_memory.load_case_series(memory_dir)
+        series_memory.record_case(
+            memory_dir, case_title=title,
+            episode_number=len(state.get("cases") or []) + 1,
+            legal_status=str(dossier.get("case_status") or "unknown"),
+            source_ids=[str(s.get("id")) for s in (dossier.get("sources") or [])],
+        )
+        print(f"[memory] recorded case '{title}' in {state.get('series_title') or 'the case series'}")
+    except Exception as exc:  # noqa: BLE001 - memory must never fail a render
+        print(f"[memory] not recorded: {exc}")
+
+
 def main(argv: List[str]) -> int:
     studio = studio_name()
     parser = argparse.ArgumentParser(description=f"Phase 3 production: {studio}")
@@ -148,6 +180,8 @@ def main(argv: List[str]) -> int:
 
     summary = runner.run_all(ctx, topic=topic, studios_to_run=[studio], dedupe=True,
                               job_id=os.environ.get("OPSHUB_JOB_ID") or None)
+    if studio == "true-crime" and args.mode != "synthetic":
+        record_case_memory(summary)
     print(json.dumps(summary, indent=1, default=str) if args.json
           else f"{studio}: {summary['statuses']}")
     return 1 if summary["failed_or_cancelled"] else 0

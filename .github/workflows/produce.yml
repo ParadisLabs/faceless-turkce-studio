@@ -1,4 +1,6 @@
-name: produce
+# Legacy parody engine validation. Not the studio's identity and not a dispatch
+# target: production runs through phase3-production.yml.
+name: produce (legacy validation)
 on:
   push:
     branches: [main]
@@ -13,10 +15,9 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs: {topic: {description: "optional brief — empty = continue the series", required: false}}
-  # OpsHub triggers this studio with a repository_dispatch instead of a cron.
-  # client_payload: {topic, new_series, max_episodes, reason}
-  repository_dispatch:
-    types: [opshub.produce, opshub.run]
+  # OpsHub dispatches are handled by phase3-production.yml (the true-crime
+  # pipeline). This file keeps the legacy parody engine for validation only; the
+  # engine itself refuses to run unless LEGACY_PARODY_ENGINE_ENABLED=true.
 permissions:
   contents: write
 concurrency: {group: produce, cancel-in-progress: false}
